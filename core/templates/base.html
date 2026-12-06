@@ -12,6 +12,7 @@
     <link href="{% static 'core/custom.css' %}" rel="stylesheet">
     <!-- HTMX (Pre-loading for next steps) -->
     <script src="{% static 'core/vendor/htmx.min.js' %}"></script>
+    {% block extra_head %}{% endblock %}
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
     <nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4">
@@ -56,6 +57,7 @@
         </div>
     </nav>
     <div class="container">
+        {% include 'core/_messages.html' %}
         {% block content %}
         <!-- Child templates inject content here -->
         {% endblock %}

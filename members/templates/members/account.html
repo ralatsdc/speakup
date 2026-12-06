@@ -5,12 +5,6 @@
 
         <h1 class="h3 mt-4 mb-3">Your account</h1>
 
-        {% if messages %}
-            {% for message in messages %}
-                <div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>
-            {% endfor %}
-        {% endif %}
-
         {# --- Name ---------------------------------------------------------- #}
         <div class="card mb-4">
             <div class="card-header bg-primary text-white">Name</div>

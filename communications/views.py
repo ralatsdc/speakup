@@ -10,7 +10,7 @@ import json
 import logging
 from urllib.parse import urlencode
 
-from django.contrib import admin, messages
+from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -24,6 +24,10 @@ from .emails import (active_senders, default_sender, render as render_template,
 from .models import Announcement, AnnouncementDelivery
 
 logger = logging.getLogger(__name__)
+
+# These are site pages, not admin pages, so a visitor who isn't signed in goes
+# to the site's own sign-in rather than the admin's.
+site_staff_required = staff_member_required(login_url="login")
 
 
 def _resolve_handler(workflow, request):
@@ -180,7 +184,7 @@ def _attach_previews(groups):
         g["preview_body_html"] = to_html_fragment(render_template(g["body"], ctx))
 
 
-@staff_member_required
+@site_staff_required
 def email_review(request):
     workflow = request.POST.get("workflow") or request.GET.get("workflow")
     handler = _resolve_handler(workflow, request)
@@ -210,8 +214,7 @@ def email_review(request):
         messages.error(request, f"Could not build the email: {e}")
         return redirect(back_url)
     _attach_previews(draft["groups"])
-    return render(request, "communications/admin/email_review.html", {
-        **admin.site.each_context(request),
+    return render(request, "communications/email_review.html", {
         "title": draft["title"],
         "draft": draft,
         "back_url": back_url,
@@ -222,7 +225,7 @@ def email_review(request):
     })
 
 
-@staff_member_required
+@site_staff_required
 def send_one_at_a_time(request):
     """Step through an announcement's recipients, customizing each message.
     Shows the next person waiting; each action redirects back here."""
@@ -310,8 +313,7 @@ def send_one_at_a_time(request):
         }
         _attach_previews([group])
 
-    return render(request, "communications/admin/email_each.html", {
-        **admin.site.each_context(request),
+    return render(request, "communications/email_each.html", {
         "title": f"Send one at a time: {announcement.subject}",
         "kind": "announcement",
         "back_label": announcement.subject,
@@ -335,7 +337,7 @@ def send_one_at_a_time(request):
     })
 
 
-@staff_member_required
+@site_staff_required
 def send_feedback_one_at_a_time(request):
     """Step through a meeting's role-holders, customizing each feedback email.
     Shows the next person waiting; each action redirects back here."""
@@ -414,8 +416,7 @@ def send_feedback_one_at_a_time(request):
         }
         _attach_previews([group])
 
-    return render(request, "communications/admin/email_each.html", {
-        **admin.site.each_context(request),
+    return render(request, "communications/email_each.html", {
         "title": f"Send feedback one at a time: {meeting.date.date()}",
         "kind": "feedback",
         "back_label": f"Meeting {meeting.date.date()}",
