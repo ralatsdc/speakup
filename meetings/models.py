@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models.signals import post_save
 from django.dispatch import receiver
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -422,6 +423,51 @@ class Attendance(models.Model):
         if self.user:
             return f"{self.user} @ {self.meeting}"
         return f"{self.guest_first_name} {self.guest_last_name} (Guest) @ {self.meeting}"
+
+
+class FeedbackDelivery(models.Model):
+    """What happened to one role-holder during one-at-a-time feedback sending.
+
+    A row means the role-holder is handled (sent or skipped) for the notes
+    they had at the time. If the notes are edited later they are offered again.
+    The normal bulk feedback send doesn't create rows.
+    """
+
+    SENT = "sent"
+    SKIPPED = "skipped"
+    STATUS_CHOICES = [(SENT, "Sent"), (SKIPPED, "Skipped")]
+
+    meeting_role = models.OneToOneField(
+        MeetingRole, on_delete=models.CASCADE, related_name="feedback_delivery"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+",
+    )
+    # Copied at the time, so the history survives later changes to the member.
+    name = models.CharField(max_length=301)
+    email = models.EmailField()
+    role_name = models.CharField(max_length=100, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES)
+    # The role's admin notes when this was handled; if they change, the
+    # role-holder is offered again.
+    notes = models.TextField(blank=True)
+    # What was actually sent; blank for a skip.
+    sender = models.CharField(max_length=400, blank=True)
+    subject = models.TextField(blank=True)
+    body = models.TextField(blank=True)
+    handled_at = models.DateTimeField(default=timezone.now)
+    handled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+",
+    )
+
+    class Meta:
+        ordering = ["handled_at", "pk"]
+        verbose_name_plural = "feedback deliveries"
+
+    def __str__(self):
+        return f"{self.name} ({self.get_status_display().lower()})"
 
 
 class RoleGuideEmailLog(models.Model):

@@ -5,7 +5,8 @@ from django.contrib.auth.views import LoginView
 from django.urls import path, include
 
 from core import views as core_views
-from communications.views import email_review, send_one_at_a_time
+from communications.views import (
+    email_review, send_feedback_one_at_a_time, send_one_at_a_time)
 from members.forms import EmailAuthenticationForm
 
 urlpatterns = [
@@ -22,6 +23,8 @@ urlpatterns = [
     path("help/", core_views.help_page, name="help"),
     path("email/review/", email_review, name="email_review"),
     path("email/review/each/", send_one_at_a_time, name="email_each"),
+    path("email/review/each-feedback/", send_feedback_one_at_a_time,
+         name="feedback_each"),
     path("", core_views.landing_page, name="landing"),
     path("", include("meetings.urls")),
 ]

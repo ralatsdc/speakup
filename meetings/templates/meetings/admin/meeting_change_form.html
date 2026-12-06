@@ -46,6 +46,7 @@
 
         <!-- Button 2: Post-Meeting Feedback -->
         <input type="submit" value="Review feedback emails…" name="_send-feedback">
+        <input type="submit" value="Send feedback one at a time…" name="_send-feedback-each">
 
         {% if zoom_integration_enabled %}
         <!-- Buttons 3 & 4: Zoom (gated on settings.ZOOM_INTEGRATION_ENABLED) -->
@@ -56,6 +57,7 @@
         <p class="help">
             <strong>Review reminders…</strong> — remind people before the meeting.<br>
             <strong>Review feedback emails…</strong> — after the meeting, send members their admin notes and thank guests.
+            <br><strong>Send feedback one at a time…</strong> — write each role-holder their own message. Uses admin notes if there are any, otherwise everyone who took a role.
             {% if zoom_integration_enabled %}<br><strong>Import Zoom attendance</strong> — record who joined the Zoom call. Runs right away.<br><strong>Review registration reminders…</strong> — email remote sign-ups who haven’t registered on Zoom yet.{% endif %}
             <br>Each button saves your changes first. Emails are sent only after you confirm on the review page.
         </p>

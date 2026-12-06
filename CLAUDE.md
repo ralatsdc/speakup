@@ -48,6 +48,7 @@ A `post_save` signal on `Meeting` auto-populates `MeetingSession` and `MeetingRo
 - `meetings/utils.py` — `send_meeting_reminders()`, `send_meeting_feedback()`
 - `communications/utils.py` — `send_announcement()`
 - `communications/individual.py` — one-at-a-time announcement sending and its progress rules
+- `meetings/feedback_individual.py` — one-at-a-time role feedback and who is offered
 
 ### Frontend
 
@@ -103,7 +104,7 @@ Dev: console backend. Production: Brevo via `django-anymail`. Three workflows tr
 
 ### Admin Customizations
 
-- `MeetingAdmin` — Custom change form with "Review reminders…" and "Review feedback emails…" buttons
+- `MeetingAdmin` — Custom change form with "Review reminders…" and "Review feedback emails…" and "Send feedback one at a time…" buttons
 - `AttendanceAdmin` — Bulk action: "Convert selected guests to Users"
 - `AnnouncementAdmin` — Custom "Save & review to send…" button (opens the review page; sending happens there); "Start from template" picker and "Save as template" action (`EmailTemplate`); one-at-a-time progress column and read-only delivery history
 - `CustomUserAdmin` — CSV import/export, bulk make/remove guest/officer/active actions

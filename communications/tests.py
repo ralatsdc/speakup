@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from meetings.models import Meeting, MeetingRole, Role
 from members.models import User
+from meetings.models import FeedbackDelivery as FeedbackDeliveryModel
 from .models import Announcement, AnnouncementDelivery, EmailTemplate, Sender
 
 
@@ -1092,8 +1093,8 @@ class EditPageButtonStyleTest(TestCase):
         meeting = Meeting.objects.create(date=timezone.now())
         self._assert_secondary(
             reverse("admin:meetings_meeting_change", args=[meeting.pk]),
-            "_send-reminders", "_send-feedback", "_import-zoom",
-            "_send-register")
+            "_send-reminders", "_send-feedback", "_send-feedback-each",
+            "_import-zoom", "_send-register")
 
 
 class EnterKeyGuardTest(TestCase):
@@ -1120,3 +1121,285 @@ class EnterKeyGuardTest(TestCase):
     def test_one_at_a_time_page(self):
         self._assert_guarded(
             reverse("email_each"), {"announcement": self.announcement.pk})
+
+    def test_feedback_one_at_a_time_page(self):
+        meeting = Meeting.objects.create(date=timezone.now())
+        role = Role.objects.create(name="Speaker")
+        MeetingRole.objects.create(
+            meeting=meeting, role=role,
+            user=User.objects.create_user("e1", "e1@example.com", "pw"))
+        self._assert_guarded(
+            reverse("feedback_each"), {"meeting": meeting.pk})
+
+
+class FeedbackOneAtATimeTest(TestCase):
+    """Sending role feedback one role-holder at a time."""
+
+    def setUp(self):
+        self.staff = User.objects.create_superuser(
+            "boss", "boss@example.com", "pw")
+        self.client.force_login(self.staff)
+        self.url = reverse("feedback_each")
+        self.meeting = Meeting.objects.create(
+            date=timezone.now() - timedelta(days=1))
+        self.tm = Role.objects.create(name="Toastmaster")
+        self.ev = Role.objects.create(name="Evaluator")
+        self.alice = User.objects.create_user(
+            "alice", "alice@example.com", "pw", first_name="Alice")
+        self.bob = User.objects.create_user(
+            "bob", "bob@example.com", "pw", first_name="Bob")
+        self.mr_alice = MeetingRole.objects.create(
+            meeting=self.meeting, role=self.tm, user=self.alice, sort_order=1)
+        self.mr_bob = MeetingRole.objects.create(
+            meeting=self.meeting, role=self.ev, user=self.bob, sort_order=2)
+        MeetingRole.objects.create(
+            meeting=self.meeting, role=self.ev, user=None)  # open slot
+
+    def _notes(self, role, text):
+        MeetingRole.objects.filter(pk=role.pk).update(admin_notes=text)
+        role.refresh_from_db()
+
+    def _get(self, **extra):
+        return self.client.get(self.url, {"meeting": self.meeting.pk, **extra})
+
+    def _post(self, role=None, **fields):
+        data = {"meeting": self.meeting.pk, **fields}
+        if role is not None:
+            data["role"] = role.pk
+        return self.client.post(self.url, data)
+
+    # --- who is offered, and what they start from ---
+
+    def test_with_notes_only_noted_roles_are_listed(self):
+        self._notes(self.mr_alice, "Great pacing")
+        resp = self._get()
+        self.assertContains(resp, "1 of 1")
+        self.assertContains(resp, "alice@example.com")
+        self.assertNotContains(resp, "bob@example.com")
+        self.assertContains(resp, "Great pacing")  # their notes are filled in
+
+    def test_without_notes_everyone_with_a_role_is_listed(self):
+        resp = self._get()
+        self.assertContains(resp, "1 of 2")
+        self.assertContains(resp, "alice@example.com")
+        self.assertContains(resp, "Nobody has admin notes")
+        self.assertContains(resp, "Thank you for taking the role of")
+        self.assertNotContains(resp, "Here are the notes/feedback")
+
+    def test_order_follows_the_meeting(self):
+        resp = self._get()
+        self.assertContains(resp, "To Alice")  # Toastmaster comes first
+        self.assertContains(resp, "bob@example.com")  # listed as up next
+
+    def test_people_without_an_email_are_left_out(self):
+        User.objects.filter(pk=self.bob.pk).update(email="")
+        self.assertContains(self._get(), "1 of 1")
+
+    # --- sending ---
+
+    def test_send_sends_only_to_that_person_and_stamps(self):
+        self._notes(self.mr_alice, "Great pacing")
+        self._notes(self.mr_bob, "Clear and kind")
+        resp = self._post(
+            self.mr_alice, _send="1", subject="Hello Alice",
+            body="Custom words for Alice")
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["alice@example.com"])
+        self.assertEqual(mail.outbox[0].subject, "Hello Alice")
+        self.assertIn("Custom words for Alice", mail.outbox[0].body)
+        self.mr_alice.refresh_from_db()
+        self.assertEqual(self.mr_alice.feedback_sent_notes, "Great pacing")
+        delivery = self.mr_alice.feedback_delivery
+        self.assertEqual(delivery.status, "sent")
+        self.assertEqual(delivery.handled_by, self.staff)
+        self.assertEqual(delivery.body, mail.outbox[0].body)
+
+    def test_next_person_is_shown_after_a_send(self):
+        self._post(self.mr_alice, _send="1", subject="S", body="B")
+        resp = self._get()
+        self.assertContains(resp, "2 of 2")  # Alice is handled
+        self.assertContains(resp, "bob@example.com")
+        self.assertContains(resp, "1 handled")
+
+    def test_sending_without_notes_does_not_change_notes(self):
+        self._post(self.mr_alice, _send="1", subject="S", body="B")
+        self.mr_alice.refresh_from_db()
+        self.assertEqual(self.mr_alice.admin_notes, "")
+        self.assertEqual(self.mr_alice.feedback_sent_notes, "")
+
+    def test_empty_subject_or_body_sends_nothing(self):
+        resp = self._post(self.mr_alice, _send="1", subject="", body="B")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertFalse(
+            FeedbackDeliveryModel.objects.filter(
+                meeting_role=self.mr_alice).exists())
+
+    def test_failed_send_keeps_no_record_and_keeps_the_text(self):
+        with patch("meetings.feedback_individual.send_messages",
+                   return_value=0):
+            resp = self._post(
+                self.mr_alice, _send="1", subject="S", body="Typed text")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Typed text")
+        self.assertFalse(
+            FeedbackDeliveryModel.objects.filter(
+                meeting_role=self.mr_alice).exists())
+        self.mr_alice.refresh_from_db()
+        self.assertEqual(self.mr_alice.feedback_sent_notes, "")
+
+    def test_sending_twice_does_not_send_twice(self):
+        self._post(self.mr_alice, _send="1", subject="S", body="B")
+        resp = self._post(self.mr_alice, _send="1", subject="S", body="B")
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_a_role_not_on_the_list_is_refused(self):
+        self._notes(self.mr_alice, "Notes")
+        self._post(self.mr_bob, _send="1", subject="S", body="B")  # no notes
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_chosen_sender_is_used(self):
+        sender = Sender.objects.create(name="Pres", email="pres@example.com")
+        self._post(self.mr_alice, _send="1", subject="S", body="B",
+                   sender=str(sender.pk))
+        self.assertIn("pres@example.com", mail.outbox[0].from_email)
+
+    def test_sending_does_not_trigger_the_role_guide_email(self):
+        # Saving a MeetingRole can email the role guide; stamping must not.
+        with patch("meetings.utils.send_first_time_role_email") as guide:
+            self._post(self.mr_alice, _send="1", subject="S", body="B")
+        guide.assert_not_called()
+
+    # --- skipping ---
+
+    def test_skip_records_and_sends_nothing(self):
+        resp = self._post(self.mr_alice, _skip="1")
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(self.mr_alice.feedback_delivery.status, "skipped")
+        self.assertContains(self._get(), "2 of 2")  # Alice is handled
+
+    def test_restore_puts_a_skipped_person_back(self):
+        self._post(self.mr_alice, _skip="1")
+        delivery = self.mr_alice.feedback_delivery
+        self._post(_restore=str(delivery.pk))
+        self.assertFalse(
+            FeedbackDeliveryModel.objects.filter(pk=delivery.pk).exists())
+        self.assertContains(self._get(), "alice@example.com")
+
+    def test_a_sent_person_cannot_be_restored(self):
+        self._post(self.mr_alice, _send="1", subject="S", body="B")
+        delivery = self.mr_alice.feedback_delivery
+        self._post(_restore=str(delivery.pk))
+        self.assertTrue(
+            FeedbackDeliveryModel.objects.filter(pk=delivery.pk).exists())
+
+    def test_everyone_skipped_says_nothing_was_sent(self):
+        self._post(self.mr_alice, _skip="1")
+        self._post(self.mr_bob, _skip="1")
+        resp = self._get()
+        self.assertContains(resp, "Nobody is waiting")
+        self.assertContains(resp, "Everyone was skipped")
+
+    # --- editing notes afterwards ---
+
+    def test_edited_notes_offer_the_person_again(self):
+        self._notes(self.mr_alice, "First")
+        self._post(self.mr_alice, _send="1", subject="S", body="B")
+        self.assertContains(self._get(), "Nobody is waiting")
+        self._notes(self.mr_alice, "Second")
+        resp = self._get()
+        self.assertContains(resp, "alice@example.com")
+        self.assertContains(resp, "Second")
+        self._post(self.mr_alice, _send="1", subject="S", body="B")
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(
+            FeedbackDeliveryModel.objects.filter(
+                meeting_role=self.mr_alice).count(), 1)  # updated, not added
+
+    # --- the normal feedback send ---
+
+    def test_normal_send_leaves_out_people_already_sent(self):
+        self._notes(self.mr_alice, "Alice notes")
+        self._notes(self.mr_bob, "Bob notes")
+        self._post(self.mr_alice, _send="1", subject="S", body="B")
+        mail.outbox.clear()
+        self.client.post(reverse("email_review"), {
+            "workflow": "feedback", "meeting": self.meeting.pk})
+        self.assertEqual([m.to for m in mail.outbox], [["bob@example.com"]])
+
+    def test_normal_send_leaves_out_people_skipped(self):
+        self._notes(self.mr_alice, "Alice notes")
+        self._notes(self.mr_bob, "Bob notes")
+        self._post(self.mr_alice, _skip="1")
+        self.client.post(reverse("email_review"), {
+            "workflow": "feedback", "meeting": self.meeting.pk})
+        self.assertEqual([m.to for m in mail.outbox], [["bob@example.com"]])
+
+    def test_normal_send_still_reaches_a_skipped_person_whose_notes_changed(self):
+        self._notes(self.mr_alice, "Old")
+        self._post(self.mr_alice, _skip="1")
+        self._notes(self.mr_alice, "New")
+        self.client.post(reverse("email_review"), {
+            "workflow": "feedback", "meeting": self.meeting.pk})
+        self.assertEqual([m.to for m in mail.outbox], [["alice@example.com"]])
+
+    def test_review_page_links_to_one_at_a_time(self):
+        self._notes(self.mr_alice, "Notes")
+        resp = self.client.get(reverse("email_review"), {
+            "workflow": "feedback", "meeting": self.meeting.pk})
+        self.assertContains(resp, "Customize each role-holder")
+        self.assertContains(resp, f"{self.url}?meeting={self.meeting.pk}")
+
+    def test_review_page_with_no_notes_still_offers_one_at_a_time(self):
+        resp = self.client.get(reverse("email_review"), {
+            "workflow": "feedback", "meeting": self.meeting.pk})
+        self.assertContains(resp, "No emails to send")
+        self.assertContains(resp, "Write each role-holder their own message")
+
+    def test_review_page_names_people_handled_one_at_a_time(self):
+        self._notes(self.mr_alice, "A")
+        self._notes(self.mr_bob, "B")
+        self._post(self.mr_alice, _skip="1")
+        resp = self.client.get(reverse("email_review"), {
+            "workflow": "feedback", "meeting": self.meeting.pk})
+        self.assertContains(resp, "Partly handled one at a time")
+
+    # --- guests, access, entry point ---
+
+    def test_guest_thank_yous_are_not_part_of_it(self):
+        guest = User.objects.create_user(
+            "guest", "guest@example.com", "pw", is_guest=True)
+        from meetings.models import Attendance
+        Attendance.objects.create(meeting=self.meeting, user=guest)
+        self.assertNotContains(self._get(), "guest@example.com")
+
+    def test_needs_permission_to_change_meetings(self):
+        staff = User.objects.create_user("st", "st@example.com", "pw")
+        self.client.force_login(staff)
+        User.objects.filter(pk=staff.pk).update(is_staff=True)
+        self.assertEqual(self._get().status_code, 403)
+        self.assertEqual(
+            self._post(self.mr_alice, _send="1", subject="S",
+                       body="B").status_code, 403)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_needs_a_meeting(self):
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_finish_later_goes_back_to_the_meeting(self):
+        resp = self._post(_later="1")
+        self.assertRedirects(
+            resp, reverse("admin:meetings_meeting_change",
+                          args=[self.meeting.pk]))
+
+    def test_meeting_page_button_opens_it(self):
+        resp = self.client.post(
+            reverse("admin:meetings_meeting_change", args=[self.meeting.pk]),
+            {"_send-feedback-each": "1", "date_0": self.meeting.date.strftime("%Y-%m-%d"),
+             "date_1": "19:00:00"})
+        # Whether or not the form saved, a saved change redirects to us.
+        if resp.status_code == 302:
+            self.assertIn(self.url, resp["Location"])

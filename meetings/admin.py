@@ -379,6 +379,9 @@ class MeetingAdmin(admin.ModelAdmin):
             return self.process_reminders(request, obj.pk)
         if "_send-feedback" in request.POST:
             return self.process_feedback(request, obj.pk)
+        if "_send-feedback-each" in request.POST:
+            return HttpResponseRedirect(
+                reverse("feedback_each") + f"?meeting={obj.pk}")
         if "_import-zoom" in request.POST:
             # process_zoom_import enforces ZOOM_INTEGRATION_ENABLED itself.
             return self.process_zoom_import(request, obj.pk)
