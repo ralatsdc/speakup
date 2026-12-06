@@ -1,0 +1,20 @@
+/* Review-before-send and one-at-a-time pages (site template, Bootstrap).
+   Button roles: .btn-primary = the main action (at most one per group),
+   .btn-outline-primary = another action that changes something or leads to
+   one, .btn-secondary = leave without sending or recording anything,
+   links = navigation only. See CLAUDE.md. */
+.email-review textarea.form-control { min-height: 9em; }
+.email-review .placeholders code { background: #eef1f3; padding: 0 .3em; border-radius: 3px; }
+.email-review .preview { background: #f8f9fa; border: 1px solid #e3e8eb;
+    border-radius: .5rem; padding: .75rem 1rem; margin-top: 1rem; }
+.email-review .preview .psubj { font-weight: 600; }
+.email-review .preview .pbody { margin-top: .4rem; }
+.email-review .preview .pbody > :first-child { margin-top: 0; }
+.email-review .preview .pbody > :last-child { margin-bottom: 0; }
+.email-review .preview .pbody p { margin: 0 0 .6rem; }
+.email-review .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; align-items: center; }
+.email-review details { margin-top: .75rem; }
+.email-review li { margin-bottom: .4rem; }
+/* The emoji button belongs to the field above it, so tuck it under that field
+   and leave the gap after it. */
+.email-review .emoji-field { margin: .4rem 0 1rem; }

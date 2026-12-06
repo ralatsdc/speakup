@@ -72,6 +72,9 @@ h1,h2,h3,.display-5,.navbar-brand { font-family: "Bricolage Grotesque", sans-ser
   --bs-btn-hover-bg: #004165; --bs-btn-hover-border-color: #004165;
   --bs-btn-padding-x: 1.4rem; --bs-btn-padding-y: .7rem; --bs-btn-font-weight: 600;
 }
+.btn-secondary {
+  --bs-btn-padding-x: 1.4rem; --bs-btn-padding-y: .7rem; --bs-btn-font-weight: 600;
+}
 .btn { border-radius: 999px; }
 
 .navbar-brand { font-weight: 700; letter-spacing: -.01em; }

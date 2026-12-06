@@ -83,7 +83,7 @@ styles; don't add per-feature colors or inline `style` colors.
 |---|---|---|
 | Dark filled | `class="default"` | The main action, at most one per group. On edit pages that is Save |
 | Teal filled | plain `input[type=submit]`, or `<button class="button">` | Another action that changes something or leads to one, including controls that filter what's shown |
-| Gray filled | `class="exit"` | Leave without sending or recording anything (Cancel, Finish later) |
+| Gray filled | `class="exit"` | Leave without sending or recording anything. No admin page uses this now and it has no CSS; define it when one does |
 | Red | Django's delete styles | Delete or destroy |
 | Text link | `<a>` | Only goes to another page |
 
@@ -96,12 +96,35 @@ submit button, which sends.
 
 Prefer `input[type=submit]`. Admin doesn't style a bare `<button>`, even with
 `class="default"`, and `<button class="button">` renders smaller, so keep that
-for compact controls (Filter, Put back). `.exit` is currently defined only for the
-email pages, in `communications/admin/_email_styles.html`.
+for compact controls (Filter).
+
+### Site buttons and links
+
+Pages on the site's own template (`base.html`, Bootstrap) use the same four
+roles with Bootstrap's classes. The review-before-send and one-at-a-time email
+pages (`communications/templates/communications/email_review.html`,
+`email_each.html`) and the feedback page are examples. Admin pages keep the
+admin rules above.
+
+| Style | How | Meaning |
+|---|---|---|
+| Solid blue | `btn btn-primary` | The main action, at most one per group |
+| Outlined | `btn btn-outline-primary` | Another action that changes something or leads to one |
+| Gray | `btn btn-secondary` | Leave without sending or recording anything (Cancel, Finish later) |
+| Red | `btn btn-danger` / `btn-outline-danger` | Delete or destroy |
+| Text link | `<a>` | Only goes to another page |
+
+Use `<input type="submit">` for these buttons, as in the admin. The rule about
+a form that sends email starting with a disabled hidden submit button applies
+here too. A button that belongs to a different form uses `form="…"`. Messages
+(`messages.success` and friends) show on every site page through
+`core/_messages.html`, with Django's "error" shown as Bootstrap's "danger".
+Page-specific styles live in an app static file loaded through the
+`extra_head` block of `base.html`.
 
 ### Email
 
-Dev: console backend. Production: Brevo via `django-anymail`. Three workflows triggered from admin: meeting reminders, meeting feedback, announcements. All use `send_mass_mail()`.
+Dev: console backend. Production: Brevo via `django-anymail`. Three workflows triggered from admin: meeting reminders, meeting feedback, announcements. All use `send_mass_mail()`. They are reviewed on site-styled pages (`/email/review/`, `/email/review/each/`), not admin pages; signed-out visitors go to the site's sign-in.
 
 ### Admin Customizations
 

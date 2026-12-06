@@ -688,7 +688,7 @@ class AnnouncementSendFlowUiTest(TestCase):
         resp = self.client.get(
             reverse("email_review"),
             {"workflow": "announcement", "announcement": self.announcement.id})
-        self.assertContains(resp, '<input type="submit" class="default"')
+        self.assertContains(resp, '<input type="submit" class="btn btn-primary"')
         self.assertContains(resp, "email")
 
 
@@ -929,12 +929,15 @@ class OneAtATimeSendTest(TestCase):
 
     def test_button_styles_show_the_kind_of_action(self):
         html = self._get().content.decode()
-        self.assertIn('class="default" name="_send"', html)
-        self.assertIn('<input type="submit" name="_skip"', html)
-        self.assertIn('class="exit" name="_later"', html)
+        self.assertIn('<input type="submit" class="btn btn-primary" name="_send"', html)
+        self.assertIn(
+            '<input type="submit" class="btn btn-outline-primary" name="_skip"', html)
+        self.assertIn('class="btn btn-secondary" name="_later"', html)
         review = self._bulk("get").content.decode()
-        self.assertIn('class="exit" name="_cancel"', review)
-        self.assertContains(self._post("_skip", self.amy), 'class="button" name="_restore"')
+        self.assertIn('class="btn btn-secondary" name="_cancel"', review)
+        self.assertContains(
+            self._post("_skip", self.amy),
+            'class="btn btn-outline-primary btn-sm ms-2" name="_restore"')
 
     def test_finish_later_leaves_without_sending_or_recording(self):
         resp = self.client.post(self.url, {
@@ -1059,8 +1062,8 @@ class OneAtATimeSendTest(TestCase):
     def test_review_page_offers_it_as_a_button_in_its_own_form(self):
         html = self._bulk("get").content.decode()
         self.assertRegex(
-            html, r'<input type="submit" form="each-form" '
-                  r'value="Customize each recipient…">')
+            html, r'<input type="submit" class="btn btn-outline-primary" '
+                  r'form="each-form" value="Customize each recipient…">')
         form = re.search(
             r'<form id="each-form" method="get" action="([^"]+)">(.*?)</form>',
             html, re.S)
@@ -1452,3 +1455,77 @@ class FeedbackOneAtATimeTest(TestCase):
         # Whether or not the form saved, a saved change redirects to us.
         if resp.status_code == 302:
             self.assertIn(self.url, resp["Location"])
+
+
+class SendPagesSiteStyleTest(TestCase):
+    """The review and one-at-a-time pages use the site's own look (not the
+    admin's), show their messages there, and send visitors to the site's
+    sign-in."""
+
+    def setUp(self):
+        self.officer = User.objects.create_user(
+            "off", "off@example.com", "pw", first_name="Olive", is_officer=True)
+        self.client.force_login(self.officer)
+        self.ann = Announcement.objects.create(
+            subject="Hi", body="B", audience="all")
+        self.meeting = Meeting.objects.create(
+            date=timezone.now() - timedelta(days=1))
+        self.alice = User.objects.create_user(
+            "alice", "alice@example.com", "pw", first_name="Alice")
+        self.role = MeetingRole.objects.create(
+            meeting=self.meeting, role=Role.objects.create(name="Speaker"),
+            user=self.alice, admin_notes="Well done")
+
+    def _pages(self):
+        return [
+            reverse("email_review") + f"?workflow=announcement&announcement={self.ann.pk}",
+            reverse("email_each") + f"?announcement={self.ann.pk}",
+            reverse("feedback_each") + f"?meeting={self.meeting.pk}",
+            reverse("email_review") + f"?workflow=feedback&meeting={self.meeting.pk}",
+        ]
+
+    def test_pages_use_the_site_template_not_the_admin(self):
+        for url in self._pages():
+            html = self.client.get(url).content.decode()
+            self.assertIn("navbar", html, url)
+            self.assertIn("SpeakUp", html, url)
+            self.assertNotIn("Django administration", html, url)
+            self.assertNotIn('id="header"', html, url)
+            self.assertIn("communications/email-send.css", html, url)
+
+    def test_pages_have_one_main_button_at_most(self):
+        for url in self._pages():
+            html = self.client.get(url).content.decode()
+            self.assertLessEqual(html.count("btn btn-primary"), 1, url)
+
+    def test_visitors_who_are_not_signed_in_go_to_the_site_sign_in(self):
+        self.client.logout()
+        for url in self._pages():
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 302, url)
+            self.assertTrue(resp["Location"].startswith(reverse("login")), url)
+
+    def test_success_message_shows_on_the_feedback_page_after_sending(self):
+        back = reverse("feedback_meeting", args=[self.meeting.pk])
+        resp = self.client.post(reverse("email_review"), {
+            "workflow": "feedback", "meeting": self.meeting.pk, "back": back},
+            follow=True)
+        self.assertRedirects(resp, back)
+        self.assertContains(resp, "alert alert-success")
+        self.assertContains(resp, "Sent feedback to 1 member")
+
+    def test_error_message_is_a_danger_alert(self):
+        back = reverse("feedback_meeting", args=[self.meeting.pk])
+        with patch("meetings.utils.send_meeting_feedback",
+                   side_effect=RuntimeError("boom")):
+            resp = self.client.post(reverse("email_review"), {
+                "workflow": "feedback", "meeting": self.meeting.pk,
+                "back": back}, follow=True)
+        self.assertContains(resp, "alert alert-danger")
+        self.assertNotContains(resp, "alert-error")
+
+    def test_account_page_shows_its_message_once(self):
+        resp = self.client.post(
+            reverse("account_profile"),
+            {"first_name": "Olivia", "last_name": "Test"}, follow=True)
+        self.assertContains(resp, "Your name has been updated.", count=1)
