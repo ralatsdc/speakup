@@ -2080,3 +2080,181 @@ class MeetingAddFormTest(TestCase):
             "theme": ""})
         meeting = Meeting.objects.get(meeting_type=mt)
         self.assertEqual(meeting.zoom_link, "https://zoom.us/j/123")
+
+
+class OfficerFeedbackPageTest(TestCase):
+    """The officer feedback page: who can use it, which meeting it opens,
+    and how saving behaves."""
+
+    def setUp(self):
+        from datetime import timedelta
+        self.officer = User.objects.create_user(
+            "off", "off@example.com", "pw", first_name="Olive", is_officer=True)
+        self.member = User.objects.create_user(
+            "mem", "mem@example.com", "pw", first_name="Max")
+        self.alice = User.objects.create_user(
+            "alice", "alice@example.com", "pw", first_name="Alice",
+            last_name="Ames")
+        self.now = timezone.now()
+        self.meeting = Meeting.objects.create(date=self.now - timedelta(hours=1))
+        self.tm = Role.objects.create(name="Toastmaster")
+        self.ev = Role.objects.create(name="Evaluator")
+        self.mr = MeetingRole.objects.create(
+            meeting=self.meeting, role=self.tm, user=self.alice, sort_order=1)
+        self.open_slot = MeetingRole.objects.create(
+            meeting=self.meeting, role=self.ev, user=None, sort_order=2)
+        self.client.force_login(self.officer)
+        self.url = reverse("feedback")
+
+    def _save(self, role, text, client=None):
+        return (client or self.client).post(
+            reverse("save_feedback", args=[role.pk]), {"admin_notes": text})
+
+    # --- access ---
+
+    def test_anonymous_is_sent_to_login(self):
+        self.client.logout()
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(reverse("login"), resp["Location"])
+
+    def test_ordinary_member_is_refused(self):
+        self.client.force_login(self.member)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self._save(self.mr, "Sneaky").status_code, 403)
+        self.mr.refresh_from_db()
+        self.assertEqual(self.mr.admin_notes, "")
+
+    def test_officer_and_superuser_can_open_it(self):
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+        self.client.force_login(User.objects.create_superuser(
+            "root", "root@example.com", "pw"))
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    def test_nav_link_only_for_officers(self):
+        self.assertContains(self.client.get(self.url), reverse("feedback"))
+        self.client.force_login(self.member)
+        resp = self.client.get(reverse("role_signups"))
+        self.assertNotContains(resp, f'href="{reverse("feedback")}"')
+        self.client.force_login(self.officer)
+        self.assertContains(
+            self.client.get(reverse("role_signups")),
+            f'href="{reverse("feedback")}"')
+
+    # --- which meeting, which roles ---
+
+    def test_opens_the_current_meeting(self):
+        from datetime import timedelta
+        Meeting.objects.create(date=self.now + timedelta(days=7))
+        Meeting.objects.create(date=self.now - timedelta(days=7))
+        self.assertEqual(self.client.get(self.url).context["meeting"], self.meeting)
+
+    def test_opens_the_next_meeting_when_none_has_started(self):
+        from datetime import timedelta
+        self.meeting.delete()
+        upcoming = Meeting.objects.create(date=self.now + timedelta(days=7))
+        Meeting.objects.create(date=self.now + timedelta(days=14))
+        self.assertEqual(self.client.get(self.url).context["meeting"], upcoming)
+
+    def test_no_meetings_says_so(self):
+        self.meeting.delete()
+        self.assertContains(self.client.get(self.url), "There are no meetings yet")
+
+    def test_lists_only_roles_with_someone_in_them(self):
+        resp = self.client.get(self.url)
+        self.assertContains(resp, "Alice Ames")
+        self.assertContains(resp, f'id="fb-text-{self.mr.pk}"')
+        self.assertNotContains(resp, f'id="fb-text-{self.open_slot.pk}"')
+
+    def test_can_open_another_meeting_and_move_between_them(self):
+        from datetime import timedelta
+        earlier = Meeting.objects.create(date=self.now - timedelta(days=7))
+        resp = self.client.get(reverse("feedback_meeting", args=[earlier.pk]))
+        self.assertEqual(resp.context["meeting"], earlier)
+        self.assertEqual(resp.context["later"], self.meeting)
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.context["earlier"], earlier)
+
+    # --- saving ---
+
+    def test_saving_stores_the_notes_and_reports_status(self):
+        resp = self._save(self.mr, "  Great pacing  ")
+        self.assertEqual(resp.status_code, 200)
+        self.mr.refresh_from_db()
+        self.assertEqual(self.mr.admin_notes, "Great pacing")
+        self.assertContains(resp, "Saved · Not sent yet")
+
+    def test_clearing_the_box_clears_the_notes(self):
+        self._save(self.mr, "Something")
+        resp = self._save(self.mr, "")
+        self.mr.refresh_from_db()
+        self.assertEqual(self.mr.admin_notes, "")
+        self.assertContains(resp, "Saved")
+        self.assertNotContains(resp, "Not sent yet")
+
+    def test_cannot_save_for_an_open_role(self):
+        self.assertEqual(self._save(self.open_slot, "Hi").status_code, 400)
+
+    def test_saving_requires_post(self):
+        resp = self.client.get(reverse("save_feedback", args=[self.mr.pk]))
+        self.assertEqual(resp.status_code, 405)
+
+    def test_saving_does_not_run_role_save_hooks(self):
+        with patch("meetings.utils.send_first_time_role_email") as guide:
+            self._save(self.mr, "Notes")
+        guide.assert_not_called()
+
+    def test_saving_leaves_what_was_sent_alone(self):
+        MeetingRole.objects.filter(pk=self.mr.pk).update(
+            admin_notes="Old", feedback_sent_notes="Old")
+        self._save(self.mr, "New")
+        self.mr.refresh_from_db()
+        self.assertEqual(self.mr.feedback_sent_notes, "Old")
+
+    # --- status ---
+
+    def test_status_follows_what_was_sent(self):
+        from .feedback_views import (CHANGED, EMPTY, NOT_SENT, SENT,
+                                     feedback_status)
+        role = self.mr
+        self.assertEqual(feedback_status(role), EMPTY)
+        role.admin_notes = "Notes"
+        self.assertEqual(feedback_status(role), NOT_SENT)
+        role.feedback_sent_notes = "Notes"
+        self.assertEqual(feedback_status(role), SENT)
+        role.admin_notes = "Notes, edited"
+        self.assertEqual(feedback_status(role), CHANGED)
+
+    def test_page_shows_status_and_how_many_are_ready(self):
+        MeetingRole.objects.filter(pk=self.mr.pk).update(
+            admin_notes="Great", feedback_sent_notes="")
+        resp = self.client.get(self.url)
+        self.assertContains(resp, "Not sent yet")
+        self.assertContains(resp, "1 role with feedback not yet sent")
+        MeetingRole.objects.filter(pk=self.mr.pk).update(feedback_sent_notes="Great")
+        resp = self.client.get(self.url)
+        self.assertContains(resp, "No unsent feedback")
+
+    def test_saving_refreshes_the_unsent_count(self):
+        resp = self._save(self.mr, "Great")
+        self.assertContains(resp, 'id="fb-ready" hx-swap-oob="true"')
+        self.assertContains(resp, "1 role with feedback not yet sent")
+        resp = self._save(self.mr, "")
+        self.assertContains(resp, "No unsent feedback")
+
+    # --- handing off to the send pages ---
+
+    def test_review_button_opens_the_existing_review_page_and_returns_here(self):
+        resp = self.client.get(self.url)
+        review = resp.context["review_url"]
+        self.assertIn(reverse("email_review"), review)
+        self.assertIn(f"meeting={self.meeting.pk}", review)
+        self.assertIn("workflow=feedback", review)
+        self.assertEqual(self.client.get(review).status_code, 200)
+
+    def test_notes_written_here_are_what_the_feedback_email_sends(self):
+        from django.core import mail
+        self._save(self.mr, "Lovely warm welcome")
+        self.client.post(reverse("email_review"), {
+            "workflow": "feedback", "meeting": self.meeting.pk})
+        self.assertTrue(any("Lovely warm welcome" in m.body for m in mail.outbox))

@@ -47,6 +47,7 @@ A `post_save` signal on `Meeting` auto-populates `MeetingSession` and `MeetingRo
 - `meetings/services.py` — Guest-to-user conversion
 - `meetings/utils.py` — `send_meeting_reminders()`, `send_meeting_feedback()`
 - `communications/utils.py` — `send_announcement()`
+- `meetings/feedback_views.py` — officer feedback page (`/feedback/`): writes `MeetingRole.admin_notes` with HTMX autosave; login + officer required, unlike the kiosk
 - `communications/individual.py` — one-at-a-time announcement sending and its progress rules
 
 ### Frontend

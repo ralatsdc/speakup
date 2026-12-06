@@ -1,0 +1,2 @@
+<span class="{{ css }}">{% if saved %}Saved{% if label %} · {{ label }}{% endif %}{% else %}{{ label }}{% endif %}</span>
+{% if oob %}<span id="fb-ready" hx-swap-oob="true">{% include 'meetings/partials/feedback_ready.html' %}</span>{% endif %}
