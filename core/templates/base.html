@@ -24,6 +24,7 @@
 
                     {% if user.is_officer or user.is_superuser %}
                         <a class="nav-link" href="{% url 'checkin_kiosk' %}">Kiosk</a>
+                        <a class="nav-link" href="{% url 'feedback' %}">Feedback</a>
                     {% endif %}
 
                     <!-- Only show this link if they are allowed to go there! -->

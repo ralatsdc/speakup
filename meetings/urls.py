@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import feedback_views, views
 
 urlpatterns = [
     # Role sign-up page
@@ -19,6 +19,12 @@ urlpatterns = [
         views.meeting_agenda_download,
         name="meeting_agenda_download",
     ),
+    # Officer feedback page (login required)
+    path("feedback/", feedback_views.feedback_page, name="feedback"),
+    path("feedback/<int:meeting_id>/", feedback_views.feedback_page,
+         name="feedback_meeting"),
+    path("feedback/role/<int:role_id>/", feedback_views.save_feedback,
+         name="save_feedback"),
     # Kiosk Routes
     path("kiosk/", views.checkin_kiosk, name="checkin_kiosk"),
     # Polled by the kiosk page so check-ins made elsewhere show up here.

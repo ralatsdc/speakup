@@ -332,32 +332,62 @@ if [[ $dump -eq 1 ]]; then
         echo "pg.sh: send_dump.py exited non-zero; dump itself succeeded." >&2
 elif [[ $convert -eq 1 ]]; then
     # Build the SQLite schema with Django (correct PK/UNIQUE/FK), then copy
-    # only data from Railway
+    # only data from Railway. db.sqlite3 is repointed only if every step
+    # succeeds, so a failure never leaves it on an empty database.
     db_name=db-$(date "+%Y-%m-%dT%H:%M:%S").sqlite3
     db_path="$SCRIPT_DIR/$db_name"
     py_path="$SCRIPT_DIR/../.venv/bin/python"
     mang_path="$SCRIPT_DIR/../manage.py"
     data_path="$SCRIPT_DIR/_convert_data.json"
+    pg_url="postgresql://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE"
+
+    # Schema guard: the dump reads Railway with THIS branch's models, so a
+    # migration Railway hasn't had yet (an unmerged branch) makes it fail on a
+    # missing table or column. Say so before doing anything.
+    missing="$(DATABASE_URL="$pg_url" "$py_path" "$mang_path" shell -c '
+from django.db import connections
+from django.db.migrations.loader import MigrationLoader
+loader = MigrationLoader(connections["default"])
+extra = sorted(set(loader.disk_migrations) - set(loader.applied_migrations))
+print(";".join(f"{a}.{n}" for a, n in extra))
+' 2>/dev/null | tail -1)"
+    if [[ -n "$missing" ]]; then
+        echo "Schema mismatch: this branch has migrations Railway lacks:" >&2
+        echo "  $missing" >&2
+        echo "Check out a branch that matches production (usually main), run" >&2
+        echo "pg.sh -c, then switch back and run manage.py migrate." >&2
+        echo "Nothing was changed." >&2
+        exit 1
+    fi
+
+    # Remove the half-built database and the data file on any failure.
+    convert_fail() {
+        rm -f "$db_path" "$data_path"
+        echo "pg.sh: convert failed at: $1. db.sqlite3 was not changed." >&2
+        exit 1
+    }
 
     # Canonical schema (also auto-seeds contenttypes + permissions)
-    DATABASE_URL="sqlite:///$db_path" "$py_path" "$mang_path" migrate --noinput
+    DATABASE_URL="sqlite:///$db_path" "$py_path" "$mang_path" migrate --noinput \
+        || convert_fail "migrate"
 
     # Dump Railway rows. Exclude what migrate already seeded; serialize FKs to
     # those by natural key so they re-resolve against the fresh rows.
-    DATABASE_URL="postgresql://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE" \
+    DATABASE_URL="$pg_url" \
         "$py_path" "$mang_path" dumpdata --natural-foreign \
         --exclude contenttypes --exclude auth.permission \
         --exclude sessions.session --exclude admin.logentry \
-        -o "$data_path"
+        -o "$data_path" || convert_fail "dumpdata"
 
     # Load the rows into the Django-built schema
-    DATABASE_URL="sqlite:///$db_path" "$py_path" "$mang_path" loaddata "$data_path"
+    DATABASE_URL="sqlite:///$db_path" "$py_path" "$mang_path" loaddata "$data_path" \
+        || convert_fail "loaddata"
     rm -f "$data_path"
 
     # Link to the database for local development
-    pushd ..
+    pushd .. >/dev/null
     ln -fs postgres/$db_name db.sqlite3
-    popd
+    popd >/dev/null
 elif [[ $upload != "" ]]; then
     # Push a local SQLite database up to Railway — the inverse of -c. Mirrors
     # the same dumpdata exclusions/natural keys so the round trip is symmetric.

@@ -113,6 +113,7 @@ The largest app. Contains the data model for meeting templates and instances, pl
 - `send_meeting_feedback(meeting)` — post-meeting: sends `admin_notes` to role holders, thank-you emails to guests
 
 **Admin customizations** (`meetings/admin.py`):
+- Officer feedback page (`/feedback/`, `/feedback/<meeting_id>/`, `meetings/feedback_views.py`, `meetings/static/meetings/feedback.js`): one textarea per assigned role, saved on a 1s pause or blur by HTMX to `save_feedback`. Writes `admin_notes` with `update()` (never `save()`, whose post-save hooks include the first-time role guide email). The status label compares `admin_notes` with `feedback_sent_notes`. Needs login and `is_officer`/superuser (403 otherwise). "Review & send…" opens the existing feedback review page, and the script saves pending text first
 - Meeting change form has custom buttons: "Review reminders…", "Review feedback emails…" and "Send feedback one at a time…"
 - Attendance admin has a bulk action: "Convert selected guests to Users"
 - MeetingRole admin has list-editable user and sort_order fields
