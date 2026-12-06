@@ -90,13 +90,27 @@
                 {# that has class="button", and never paints it as the primary. #}
                 <input type="submit" class="default"
                        value="Send {{ total }} email{{ total|pluralize }} now">
+                {% if draft.each %}
+                    {# Belongs to the separate form below, so it can't send this one. #}
+                    <input type="submit" form="each-form" value="{{ draft.each.label }}">
+                {% endif %}
                 <input type="submit" class="exit" name="_cancel" value="Cancel">
             </div>
         </form>
     {% else %}
         <p><em>No emails to send.</em></p>
         {% for group in draft.groups %}{% include "communications/admin/_individual_notice.html" %}{% endfor %}
+        {% if draft.each %}
+            <p><input type="submit" form="each-form" value="{{ draft.each.label }}"></p>
+        {% endif %}
         <p><a href="{{ back_url }}">Back</a></p>
+    {% endif %}
+    {% if draft.each %}
+        {# A separate form (GET), so its button can never send this page's emails. #}
+        <form id="each-form" method="get" action="{{ draft.each.action }}">
+            <input type="hidden" name="{{ draft.each.field }}" value="{{ draft.each.value }}">
+        </form>
+        <p class="help">{{ draft.each.note }}</p>
     {% endif %}
 </div>
 

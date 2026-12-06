@@ -4,7 +4,7 @@
 {% block breadcrumbs %}
     <div class="breadcrumbs">
         <a href="{% url 'admin:index' %}">Home</a>
-        &rsaquo; <a href="{{ back_url }}">{{ announcement.subject }}</a>
+        &rsaquo; <a href="{{ back_url }}">{{ back_label }}</a>
         &rsaquo; Send one at a time
     </div>
 {% endblock %}
@@ -19,22 +19,30 @@
 {% static 'core/vendor/emoji-picker-element/picker.js' as emoji_picker_src %}
 {% static 'core/vendor/emoji-picker-element/data.json' as emoji_data_src %}
 <div class="email-review">
-    <form method="post" action="{% url 'email_each' %}">
+    <form method="post" action="{{ action_url }}">
         {% csrf_token %}
         {# Pressing Enter in a field triggers the form's first submit button. #}
         {# This disabled one comes first, so Enter can't send by accident. #}
         <button type="submit" disabled hidden></button>
-        <input type="hidden" name="announcement" value="{{ announcement.pk }}">
+        <input type="hidden" name="{{ target_field }}" value="{{ target_pk }}">
 
         {% if current %}
-            <p><strong>{{ position }} of {{ total }}</strong>. Changes here apply only to this
-            person. To change the wording for everyone left,
-            <a href="{{ back_url }}">edit the announcement</a>.</p>
+            {% if kind == "announcement" %}
+                <p><strong>{{ position }} of {{ total }}</strong>. Changes here apply only to this
+                person. To change the wording for everyone left,
+                <a href="{{ back_url }}">edit the announcement</a>.</p>
+            {% else %}
+                <p><strong>{{ position }} of {{ total }}</strong>. Changes here apply only to this
+                person.
+                {% if has_notes %}Each message starts from the admin notes on the role.
+                {% else %}Nobody has admin notes, so everyone who took a role is listed.{% endif %}</p>
+            {% endif %}
 
             <div class="group" data-key="{{ group.key }}"
                  data-context="{{ group.sample_context_json }}">
-                <h2>To {{ current.name }} &lt;{{ current.email }}&gt;</h2>
-                <input type="hidden" name="user" value="{{ current.user_id }}">
+                <h2>To {{ current.name }} &lt;{{ current.email }}&gt;{% if current.role_name %} ({{ current.role_name }}){% endif %}</h2>
+                {% if kind == "announcement" %}<input type="hidden" name="user" value="{{ current.user_id }}">
+                {% else %}<input type="hidden" name="role" value="{{ current.role_id }}">{% endif %}
 
                 <label for="sender">Send from</label>
                 <select id="sender" name="sender">
@@ -62,7 +70,7 @@
                 </div>
             </div>
 
-            {% if is_last %}
+            {% if is_last and kind == "announcement" %}
                 <p>This is the last person. Sending or skipping finishes the announcement
                 if at least one email has gone out, and skipped people can’t be put back
                 after that.</p>
@@ -75,23 +83,30 @@
                 <input type="submit" class="exit" name="_later" value="Finish later">
                 <span class="help">Unsent changes to this message aren’t saved.</span>
             </div>
-        {% elif announcement.sent_at %}
+        {% elif finished %}
             <p>This announcement has been sent. {{ sent_count }} sent one at a time.</p>
             <p><a href="{{ back_url }}">Back to the announcement</a></p>
         {% else %}
             <p><em>Nobody is waiting.</em></p>
-            {% if sent_count %}
-                <p><input type="submit" class="default" name="_complete" value="Mark as complete"></p>
-            {% elif deliveries %}
-                <p>Everyone was skipped, so nothing has been sent. Put someone back to send to them.</p>
+            {% if kind == "announcement" %}
+                {% if sent_count %}
+                    <p><input type="submit" class="default" name="_complete" value="Mark as complete"></p>
+                {% elif deliveries %}
+                    <p>Everyone was skipped, so nothing has been sent. Put someone back to send to them.</p>
+                {% endif %}
+                <p><a href="{{ back_url }}">Back to the announcement</a></p>
+            {% else %}
+                {% if sent_count %}<p>{{ sent_count }} sent one at a time.</p>
+                {% elif deliveries %}<p>Everyone was skipped, so nothing has been sent. Put someone back to send to them.</p>
+                {% else %}<p>No role-holders with an email address to write to.</p>{% endif %}
+                <p><a href="{{ back_url }}">Back to the meeting</a></p>
             {% endif %}
-            <p><a href="{{ back_url }}">Back to the announcement</a></p>
         {% endif %}
 
         {% if up_next %}
             <details>
                 <summary>{{ up_next|length }} more waiting</summary>
-                <ul>{% for r in up_next %}<li>{{ r.name }} &lt;{{ r.email }}&gt;</li>{% endfor %}</ul>
+                <ul>{% for r in up_next %}<li>{{ r.name }} &lt;{{ r.email }}&gt;{% if r.role_name %} ({{ r.role_name }}){% endif %}</li>{% endfor %}</ul>
             </details>
         {% endif %}
 
@@ -100,8 +115,8 @@
                 <summary>{{ deliveries|length }} handled</summary>
                 <ul>
                     {% for d in deliveries %}
-                        <li>{{ d.name }} &lt;{{ d.email }}&gt;: {{ d.get_status_display|lower }}
-                            {% if d.status == "skipped" and not announcement.sent_at %}
+                        <li>{{ d.name }} &lt;{{ d.email }}&gt;{% if d.role_name %} ({{ d.role_name }}){% endif %}: {{ d.get_status_display|lower }}
+                            {% if d.status == "skipped" and not finished %}
                                 {# A <button> so the value can be the record id; "button" styles it. #}
                                 <button type="submit" class="button" name="_restore" value="{{ d.pk }}">Put back</button>
                             {% endif %}

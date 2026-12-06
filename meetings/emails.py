@@ -50,6 +50,14 @@ FEEDBACK_BODY = (
     "See you at the next meeting!\n"
     "SpeakUp Team"
 )
+# Starting point for a role-holder with no notes: the officer adds to it.
+FEEDBACK_BLANK_BODY = (
+    "Hi {first_name},\n\n"
+    "Thank you for taking the role of **{role}** at our meeting on "
+    "{meeting_date}.\n\n\n\n"
+    "See you at the next meeting!\n"
+    "SpeakUp Team"
+)
 GUEST_THANKS_SUBJECT = "Thanks for visiting SpeakUp on {meeting_date}!"
 GUEST_THANKS_BODY = (
     "Hi {first_name},\n\n"
@@ -126,14 +134,19 @@ def build_reminder_draft(meeting, back_url=""):
 def build_feedback_draft(meeting, back_url=""):
     from django.db.models import Q
 
+    from .feedback_individual import deliveries, skipped_role_ids
+
     meeting_date = meeting.date.strftime("%A, %B %d")
     groups = []
 
-    # Role feedback for members whose admin_notes is new/changed since last send.
+    # Role feedback for members whose admin_notes is new/changed since last
+    # send. Anyone skipped in the one-at-a-time flow is left out.
+    skipped = skipped_role_ids(meeting)
     feedback = []
     for a in meeting.roles.exclude(admin_notes="").exclude(user__isnull=True) \
             .select_related("user", "role"):
-        if not a.user.email or a.admin_notes == a.feedback_sent_notes:
+        if (not a.user.email or a.admin_notes == a.feedback_sent_notes
+                or a.pk in skipped):
             continue
         feedback.append({"email": a.user.email, "name": str(a.user), "_role": a,
                          "context": {"first_name": a.user.first_name,
@@ -145,6 +158,8 @@ def build_feedback_draft(meeting, back_url=""):
             "subject": FEEDBACK_SUBJECT, "body": FEEDBACK_BODY,
             "placeholders": ["first_name", "role", "meeting_date", "notes"],
             "recipients": feedback,
+            # Shown as a notice on the review page.
+            "handled": deliveries(meeting),
         })
 
     # Thank-you emails to guests not yet thanked.
@@ -169,7 +184,20 @@ def build_feedback_draft(meeting, back_url=""):
         })
 
     return {"workflow": "feedback", "title": f"Send feedback — {meeting.date.date()}",
-            "back_url": back_url, "target": {"meeting": meeting.id}, "groups": groups}
+            "back_url": back_url, "target": {"meeting": meeting.id}, "groups": groups,
+            # Where to send each role-holder their own message instead.
+            "each": {
+                "action": reverse("feedback_each"),
+                "field": "meeting",
+                "value": meeting.id,
+                "label": ("Customize each role-holder…" if feedback
+                          else "Write each role-holder their own message…"),
+                "note": "Starts over from the admin notes, so edits made on "
+                        "this page don’t carry over. Guest thank-yous aren’t "
+                        "included." if feedback else
+                        "Nobody has unsent admin notes. This lists everyone "
+                        "who took a role if no role has notes.",
+            }}
 
 
 # --- register-reminder templates -------------------------------------------

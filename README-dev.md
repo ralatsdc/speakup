@@ -114,7 +114,7 @@ The largest app. Contains the data model for meeting templates and instances, pl
 
 **Admin customizations** (`meetings/admin.py`):
 - Officer feedback page (`/feedback/`, `/feedback/<meeting_id>/`, `meetings/feedback_views.py`, `meetings/static/meetings/feedback.js`): one textarea per assigned role, saved on a 1s pause or blur by HTMX to `save_feedback`. Writes `admin_notes` with `update()` (never `save()`, whose post-save hooks include the first-time role guide email). The status label compares `admin_notes` with `feedback_sent_notes`. Needs login and `is_officer`/superuser (403 otherwise). "Review & send…" opens the existing feedback review page, and the script saves pending text first
-- Meeting change form has custom buttons: "Review reminders…" and "Review feedback emails…"
+- Meeting change form has custom buttons: "Review reminders…", "Review feedback emails…" and "Send feedback one at a time…"
 - Attendance admin has a bulk action: "Convert selected guests to Users"
 - MeetingRole admin has list-editable user and sort_order fields
 
@@ -124,6 +124,7 @@ The largest app. Contains the data model for meeting templates and instances, pl
 - `send_announcement()` in `communications/utils.py` filters recipients by audience and dispatches email
 - Admin has a custom "Save & review to send…" button and a bulk send action
 - One-at-a-time sending (`/email/review/each/`, logic in `communications/individual.py`) records one `AnnouncementDelivery` per recipient sent or skipped. An announcement with records and no `sent_at` is in progress: the bulk send leaves out handled recipients. Each step locks the announcement row, and a failed send rolls back its record
+- One-at-a-time role feedback (`/email/review/each-feedback/`, logic in `meetings/feedback_individual.py`) records one `FeedbackDelivery` per role, sent or skipped, with the notes at that time. If any role has admin notes it offers only roles with unsent notes; if none do, it offers everyone who took a role. Sending also stamps `feedback_sent_notes` (with `update()`, so no post-save hooks), and the normal feedback send leaves out anyone sent or skipped. Editing a role's notes offers it again. Guest thank-yous aren't included. Shares `email_each.html` with announcements
 - `EmailTemplate` holds reusable subject/body text. The announcement form's "Start from template" picker copies it client-side (`template-picker.js`); no link is stored. The "Save selected announcements as templates" action goes the other way
 
 ### core

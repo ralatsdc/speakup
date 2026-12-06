@@ -37,6 +37,7 @@ import re
 import markdown as md
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives, get_connection
+from django.urls import reverse
 
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
@@ -238,9 +239,22 @@ def build_announcement_draft(announcements, back_url=""):
         if multiple
         else f"Send announcement: {announcements[0].subject}"
     )
+    each = None
+    if len(groups) == 1 and groups[0]["can_send_individually"] and (
+            groups[0]["recipients"] or groups[0]["handled"]):
+        each = {
+            "action": reverse("email_each"),
+            "field": "announcement",
+            "value": announcements[0].id,
+            "label": ("Continue one at a time…" if groups[0]["handled"]
+                      else "Customize each recipient…"),
+            "note": "Starts from the saved announcement, so edits made on "
+                    "this page don’t carry over.",
+        }
     return {
         "workflow": "announcement",
         "title": title,
         "back_url": back_url,
         "groups": groups,
+        "each": each,
     }
