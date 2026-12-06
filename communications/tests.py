@@ -735,6 +735,34 @@ class AnnouncementReviewButtonTest(TestCase):
         self.assertIn(f"announcement={ann.id}", resp["Location"])
         self.assertFalse(mail.outbox)
 
+    def test_add_form_send_one_at_a_time_saves_and_opens_it(self):
+        resp = self.client.post(reverse("admin:communications_announcement_add"), {
+            "subject": "Hi", "body": "Body", "audience": "all",
+            "_send-each": "Save & send one at a time…"})
+        ann = Announcement.objects.get(subject="Hi")
+        self.assertRedirects(
+            resp, f"{reverse('email_each')}?announcement={ann.id}",
+            fetch_redirect_response=False)
+        self.assertFalse(mail.outbox)
+
+    def test_change_form_send_one_at_a_time_saves_edits_first(self):
+        ann = Announcement.objects.create(subject="Old", body="B", audience="all")
+        resp = self.client.post(
+            reverse("admin:communications_announcement_change", args=[ann.pk]),
+            {"subject": "New", "body": "B", "audience": "all",
+             "_send-each": "Save & send one at a time…"})
+        ann.refresh_from_db()
+        self.assertEqual(ann.subject, "New")
+        self.assertRedirects(
+            resp, f"{reverse('email_each')}?announcement={ann.id}",
+            fetch_redirect_response=False)
+
+    def test_edit_page_shows_the_button(self):
+        ann = Announcement.objects.create(subject="S", body="B", audience="all")
+        resp = self.client.get(
+            reverse("admin:communications_announcement_change", args=[ann.pk]))
+        self.assertContains(resp, 'value="Save &amp; send one at a time…"')
+
     def test_plain_save_on_add_still_returns_to_list(self):
         resp = self.client.post(reverse("admin:communications_announcement_add"), {
             "subject": "Hi", "body": "Body", "audience": "all", "_save": "Save"})
@@ -1027,6 +1055,25 @@ class OneAtATimeSendTest(TestCase):
         self._post("_complete")
         self.ann.refresh_from_db()
         self.assertIsNone(self.ann.sent_at)
+
+    def test_review_page_offers_it_as_a_button_in_its_own_form(self):
+        html = self._bulk("get").content.decode()
+        self.assertRegex(
+            html, r'<input type="submit" form="each-form" '
+                  r'value="Customize each recipient…">')
+        form = re.search(
+            r'<form id="each-form" method="get" action="([^"]+)">(.*?)</form>',
+            html, re.S)
+        self.assertEqual(form.group(1), self.url)
+        self.assertIn(f'name="announcement" value="{self.ann.pk}"', form.group(2))
+        # Not inside the form that sends, so it can't send anything.
+        send = html[html.index('<form method="post" action="/email/review/"'):]
+        send = send[:send.index("</form>")]
+        self.assertNotIn("each-form", send.replace('form="each-form"', ""))
+
+    def test_review_page_button_says_continue_once_started(self):
+        self._send(self.amy)
+        self.assertContains(self._bulk("get"), 'value="Continue one at a time…"')
 
     def test_review_page_offers_it_only_for_a_single_unsent_announcement(self):
         self.assertContains(self._bulk("get"), "Customize each recipient")
@@ -1350,8 +1397,10 @@ class FeedbackOneAtATimeTest(TestCase):
         self._notes(self.mr_alice, "Notes")
         resp = self.client.get(reverse("email_review"), {
             "workflow": "feedback", "meeting": self.meeting.pk})
-        self.assertContains(resp, "Customize each role-holder")
-        self.assertContains(resp, f"{self.url}?meeting={self.meeting.pk}")
+        self.assertContains(resp, 'value="Customize each role-holder…"')
+        self.assertContains(resp, 'form="each-form"')
+        self.assertContains(resp, f'action="{self.url}"')
+        self.assertContains(resp, f'name="meeting" value="{self.meeting.pk}"')
 
     def test_review_page_with_no_notes_still_offers_one_at_a_time(self):
         resp = self.client.get(reverse("email_review"), {

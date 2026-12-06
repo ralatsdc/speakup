@@ -125,10 +125,15 @@ class AnnouncementAdmin(admin.ModelAdmin):
 
     def _review_redirect(self, request, obj):
         """The 'Save & review to send' button routes to the review-before-send
-        page instead of dispatching immediately. None if it wasn't pressed."""
+        page instead of dispatching immediately, and 'Save & send one at a
+        time' to the one-at-a-time page. None if neither was pressed."""
         if "_send-announcement" in request.POST:
             url = reverse("email_review") + "?" + urlencode(
                 {"workflow": "announcement", "announcement": obj.id})
+            return HttpResponseRedirect(url)
+        if "_send-each" in request.POST:
+            url = reverse("email_each") + "?" + urlencode(
+                {"announcement": obj.id})
             return HttpResponseRedirect(url)
         return None
 

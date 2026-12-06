@@ -28,12 +28,6 @@
             render as formatted HTML in the email — exactly as shown in the live preview below.
             Emojis work too. 🎉</p>
 
-        {% if draft.each_url %}
-            <p><a href="{{ draft.each_url }}">Customize each role-holder…</a>
-            <span class="help">Starts over from the admin notes, so edits made on this
-            page don’t carry over. Guest thank-yous aren’t included.</span></p>
-        {% endif %}
-
         <form method="post" action="{% url 'email_review' %}">
             {% csrf_token %}
             {# Pressing Enter in a field triggers the form's first submit button. #}
@@ -96,18 +90,27 @@
                 {# that has class="button", and never paints it as the primary. #}
                 <input type="submit" class="default"
                        value="Send {{ total }} email{{ total|pluralize }} now">
+                {% if draft.each %}
+                    {# Belongs to the separate form below, so it can't send this one. #}
+                    <input type="submit" form="each-form" value="{{ draft.each.label }}">
+                {% endif %}
                 <input type="submit" class="exit" name="_cancel" value="Cancel">
             </div>
         </form>
     {% else %}
         <p><em>No emails to send.</em></p>
-        {% if draft.each_url %}
-            <p><a href="{{ draft.each_url }}">Write each role-holder their own message…</a>
-            <span class="help">Nobody has unsent admin notes. This lists everyone who took a role
-            if no role has notes.</span></p>
-        {% endif %}
         {% for group in draft.groups %}{% include "communications/admin/_individual_notice.html" %}{% endfor %}
+        {% if draft.each %}
+            <p><input type="submit" form="each-form" value="{{ draft.each.label }}"></p>
+        {% endif %}
         <p><a href="{{ back_url }}">Back</a></p>
+    {% endif %}
+    {% if draft.each %}
+        {# A separate form (GET), so its button can never send this page's emails. #}
+        <form id="each-form" method="get" action="{{ draft.each.action }}">
+            <input type="hidden" name="{{ draft.each.field }}" value="{{ draft.each.value }}">
+        </form>
+        <p class="help">{{ draft.each.note }}</p>
     {% endif %}
 </div>
 

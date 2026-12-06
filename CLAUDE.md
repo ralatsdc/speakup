@@ -106,5 +106,5 @@ Dev: console backend. Production: Brevo via `django-anymail`. Three workflows tr
 
 - `MeetingAdmin` — Custom change form with "Review reminders…" and "Review feedback emails…" and "Send feedback one at a time…" buttons
 - `AttendanceAdmin` — Bulk action: "Convert selected guests to Users"
-- `AnnouncementAdmin` — Custom "Save & review to send…" button (opens the review page; sending happens there); "Start from template" picker and "Save as template" action (`EmailTemplate`); one-at-a-time progress column and read-only delivery history
+- `AnnouncementAdmin` — Custom "Save & review to send…" button (opens the review page; sending happens there) and "Save & send one at a time…" button (opens the one-at-a-time page); "Start from template" picker and "Save as template" action (`EmailTemplate`); one-at-a-time progress column and read-only delivery history
 - `CustomUserAdmin` — CSV import/export, bulk make/remove guest/officer/active actions

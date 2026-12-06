@@ -186,7 +186,18 @@ def build_feedback_draft(meeting, back_url=""):
     return {"workflow": "feedback", "title": f"Send feedback — {meeting.date.date()}",
             "back_url": back_url, "target": {"meeting": meeting.id}, "groups": groups,
             # Where to send each role-holder their own message instead.
-            "each_url": reverse("feedback_each") + f"?meeting={meeting.id}"}
+            "each": {
+                "action": reverse("feedback_each"),
+                "field": "meeting",
+                "value": meeting.id,
+                "label": ("Customize each role-holder…" if feedback
+                          else "Write each role-holder their own message…"),
+                "note": "Starts over from the admin notes, so edits made on "
+                        "this page don’t carry over. Guest thank-yous aren’t "
+                        "included." if feedback else
+                        "Nobody has unsent admin notes. This lists everyone "
+                        "who took a role if no role has notes.",
+            }}
 
 
 # --- register-reminder templates -------------------------------------------

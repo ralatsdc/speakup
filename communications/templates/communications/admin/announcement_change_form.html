@@ -4,9 +4,13 @@
     {{ block.super }}
     <div class="submit-row">
         <input type="submit" value="Save &amp; review to send…" name="_send-announcement">
+        <input type="submit" value="Save &amp; send one at a time…" name="_send-each">
         <p class="help">
-            Saves your changes, then shows who will receive it. Nothing is
-            emailed until you click “Send” on that review page.
+            <strong>Save &amp; review to send…</strong> saves your changes, then shows
+            who will receive it. Nothing is emailed until you click “Send” on that
+            review page.<br>
+            <strong>Save &amp; send one at a time…</strong> saves your changes, then
+            lets you edit and send each person’s copy in turn.
         </p>
     </div>
 {% endblock %}
